@@ -61,6 +61,8 @@
     return d;
   }
   let D = load();
+  // Dec 3 2026: these 2 policies now come from IPF — remove the manually pasted copies once
+  if (!D._ipf_dedup) { D.items.insurance = D.items.insurance.filter(x => !['3088463667', 'T242653943'].includes(String(x.no || ''))); D._ipf_dedup = 1; localStorage.setItem(KEY, JSON.stringify(D)); }
   function save() { D.updated_at = new Date().toISOString(); localStorage.setItem(KEY, JSON.stringify(D)); }
 
   // ---------- totals ----------
@@ -69,7 +71,7 @@
     let a = 0, b = 0;
     CATS.forEach(c => { if (c.kind === 'asset') a += catTotal(c); if (c.kind === 'debt') b += catTotal(c); });
     D.items.property.forEach(x => { b += num(x.loan); });   // ยอดผ่อนบ้าน/รถ = หนี้
-    const s = window.LMSRC ? LMSRC.totals() : { a: 0, b: 0 };
+    const s = window.LMSRC ? LMSRC.totals() : { a: 0, b: 0 }; s.a += ipfList().filter(x => x.kind === 'หลัก').reduce((t, x) => t + x.sa, 0);
     return { a: a + s.a, b: b + s.b, ma: a, mb: b, sa: s.a, sb: s.b };
   }
   const SRC = { cash: { ic: '🏦', n: 'เงินฝาก / กระเป๋าเงิน', from: 'CashMan' }, invest: { ic: '📈', n: 'การลงทุน', from: 'WealthMan' },
@@ -111,10 +113,10 @@
     const loan = D.items.property.reduce((s, x) => s + num(x.loan), 0);
     return `<div class="hd"><div><h1>ข้อมูลสำหรับครอบครัว</h1><p class="sub">กรอกเองล่าสุด ${D.updated_at ? dmy(D.updated_at.slice(0, 10)) : '-'} · ดึงจากแอปอื่นล่าสุด ${srcAt()}</p></div>
       <button class="btn secondary" id="srcReload">🔄 ดึงข้อมูลใหม่</button></div>${srcErr()}
-    <div class="kpis"><div class="kpi pos"><div class="l">ทรัพย์สินรวม</div><div class="v">฿${fmt(t.a)}</div></div>
-      <div class="kpi neg"><div class="l">หนี้รวม</div><div class="v">฿${fmt(t.b)}</div></div>
-      <div class="kpi"><div class="l">สุทธิ</div><div class="v">฿${fmt(t.a - t.b)}</div></div>
-      <div class="kpi"><div class="l">ขั้นตอนที่ทำแล้ว</div><div class="v">${done}/${D.steps.length}</div><div class="bar"><i style="width:${D.steps.length ? done / D.steps.length * 100 : 0}%"></i></div></div></div>
+    <div class="kpis"><div class="kpi pos" data-kpi="a" style="cursor:pointer" title="คลิกดูรายการ"><div class="l">ทรัพย์สินรวม ›</div><div class="v">฿${fmt(t.a)}</div></div>
+      <div class="kpi neg" data-kpi="b" style="cursor:pointer" title="คลิกดูรายการ"><div class="l">หนี้รวม ›</div><div class="v">฿${fmt(t.b)}</div></div>
+      <div class="kpi" data-kpi="n" style="cursor:pointer" title="คลิกดูรายการ"><div class="l">สุทธิ ›</div><div class="v">฿${fmt(t.a - t.b)}</div></div>
+      <div class="kpi" data-go="steps" style="cursor:pointer"><div class="l">ขั้นตอนที่ทำแล้ว ›</div><div class="v">${done}/${D.steps.length}</div><div class="bar"><i style="width:${D.steps.length ? done / D.steps.length * 100 : 0}%"></i></div></div></div>
     ${vCover()}<div class="card"><div class="hd"><h3>✅ สิ่งที่ต้องทำก่อน</h3>
       <div class="steps">${next.map((s, i) => `<label><b>${i + 1}.</b> ${esc(s.text)}</label>`).join('') || '<div class="empty">ทำครบทุกขั้นตอนแล้ว</div>'}</div></div>
     <div class="card"><h3>💰 ยอดรวมแยกตามหมวด</h3><table><thead><tr><th>หมวด</th><th class="r">รายการ</th><th class="r">ยอด (บาท)</th></tr></thead>
@@ -122,6 +124,30 @@
   }
 
   // ---------- read-only source views (Phase 2) ----------
+  // Dec 3 2026: KPI breakdown popup — every line that makes up ทรัพย์สินรวม / หนี้รวม, grouped by source
+  function kpiLines() { const d = (window.LMSRC && LMSRC.data) || {}, A = [], B = [], add = (arr, g, go, n, v) => { if (Math.abs(v) > 0.005) arr.push({ g, go, n, v }); };
+    ((d.cashman || {}).acc || []).forEach(x => x.debt ? add(B, 'CashMan · สินเชื่อ', 'cash', x.name + ' (' + x.inst + ')', Math.abs(x.thb)) : add(A, 'CashMan · เงินฝาก', 'cash', x.name + ' (' + x.inst + ')', x.thb));
+    ((d.cashman || {}).cards || []).forEach(x => add(B, 'CashMan · บัตรเครดิต (บิลค้าง + ผ่อนคงเหลือ)', 'cash', x.name, Math.abs(x.bal)));
+    ((d.wealthman || {}).list || []).forEach(x => add(A, 'WealthMan · การลงทุน', 'invest', x.name, x.thb));
+    ((d.loanman || {}).list || []).forEach(x => add(A, 'LoanMan · เงินให้ยืม', 'lent', x.name, x.bal));
+    ipfList().filter(x => x.kind === 'หลัก').forEach(x => add(A, 'IPF · ประกันชีวิต (ทุนประกัน)', 'insurance', x.who + ' · ' + x.name, x.sa));
+    CATS.forEach(c => { if (!c.kind) return; D.items[c.id].forEach(x => add(c.kind === 'debt' ? B : A, 'กรอกเอง · ' + c.n, c.id, x.name, num(x[c.amt || 'amount']))); });
+    D.items.property.forEach(x => add(B, 'กรอกเอง · ยอดผ่อนบ้าน/รถ', 'property', x.name, num(x.loan)));
+    return { A, B }; }
+  function kpiPop(which) { const { A, B } = kpiLines(), sum = l => l.reduce((s, x) => s + x.v, 0);
+    const sec = (title, l, col) => { const g = {}; l.forEach(x => (g[x.g] = g[x.g] || []).push(x));
+      return `<h3 style="margin:10px 0 6px;color:${col}">${title} ฿${fmt(sum(l))}</h3>` + Object.keys(g).map(k => `<details ${Object.keys(g).length < 4 ? 'open' : ''} style="margin-bottom:6px">
+        <summary style="cursor:pointer;display:flex;justify-content:space-between;font-weight:600"><span>${esc(k)} (${g[k].length})</span><span>฿${fmt(sum(g[k]))}</span></summary>
+        <table style="margin-top:4px">${g[k].sort((a, b) => b.v - a.v).map(x => `<tr data-popgo="${x.go}" style="cursor:pointer"><td>${esc(x.n)}</td><td class="r">${fmt(x.v)}</td></tr>`).join('')}</table></details>`).join(''); };
+    const body = which === 'a' ? sec('ทรัพย์สินรวม', A, 'var(--success)') : which === 'b' ? sec('หนี้รวม', B, 'var(--error)')
+      : sec('ทรัพย์สินรวม', A, 'var(--success)') + sec('หนี้รวม', B, 'var(--error)') + `<h3 style="margin-top:12px">สุทธิ = ฿${fmt(sum(A))} − ฿${fmt(sum(B))} = ฿${fmt(sum(A) - sum(B))}</h3>`;
+    const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="box" style="width:min(640px,96vw)">${body}<p class="sub" style="margin:8px 0 0">คลิกรายการเพื่อไปหน้านั้น</p><div class="foot"><span></span><button class="btn" data-x="ok">ปิด</button></div></div>`;
+    document.body.appendChild(ov); const close = () => { ov.remove(); document.removeEventListener('keydown', key, true); };
+    const key = e => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); } }; document.addEventListener('keydown', key, true);
+    ov.onclick = e => { if (e.target === ov || e.target.dataset.x) return close(); const r = e.target.closest('[data-popgo]'); if (r) { close(); go(r.dataset.popgo); } }; }
+  document.addEventListener('click', e => { const k = e.target.closest('[data-kpi]'); if (k) kpiPop(k.dataset.kpi); });
+
   // Dec 3 2026: investment summary by asset class (value + % of total), click a row = filter the table below
   const CLS_TH = { offshore: 'หุ้น / ETF ต่างประเทศ', mutual_fund: 'กองทุนรวม', gold: 'ทองคำ', thai_stock: 'หุ้นไทย', crypto: 'คริปโต', bond: 'ตราสารหนี้', other: 'อื่น ๆ' };
   const CLS_C = ['#9333ea', '#3b82f6', '#f59e0b', '#22c55e', '#ef4444', '#14b8a6', '#9ca3af'];
@@ -147,7 +173,7 @@
   function coverage() {
     const out = [{ id: 'steps', ic: '✅', n: 'ขั้นตอนที่ต้องทำ', g: 'ภาพรวม', cnt: D.steps.filter(s => s.done).length, txt: D.steps.filter(s => s.done).length + '/' + D.steps.length + ' ทำแล้ว' }];
     Object.keys(SRC).forEach(k => { const n = srcCount(k); out.push({ id: k, ic: SRC[k].ic, n: SRC[k].n, g: 'จากแอปอื่น', cnt: n, txt: n ? n + ' รายการ · ' + SRC[k].from : 'ยังไม่มีข้อมูล' }); });
-    CATS.forEach(c => { const n = D.items[c.id].length; out.push({ id: c.id, ic: c.ic, n: c.n, g: c.g, cnt: n, txt: n ? n + ' รายการ' : 'ยังไม่ได้ใส่' }); });
+    CATS.forEach(c => { const n = D.items[c.id].length + (c.id === 'insurance' ? ipfList().length : 0); out.push({ id: c.id, ic: c.ic, n: c.n, g: c.g, cnt: n, txt: n ? n + ' รายการ' : 'ยังไม่ได้ใส่' }); });
     return out; }
   function vCover() { const L = coverage(), ok = L.filter(x => x.cnt > 0).length;
     return `<div class="card"><div class="hd"><h3>📋 ความครบถ้วนของข้อมูล</h3><span class="sub" style="margin:0">${ok}/${L.length} หมวดมีข้อมูลแล้ว</span></div>
@@ -196,12 +222,27 @@
     if (f.t === 'url') return `<a class="lk" href="${esc(v)}" target="_blank" rel="noopener">เปิด ↗</a>`;
     if (f.t === 'yn') return v === 'Y' ? '<span class="tag">ต้องยกเลิก</span>' : '';
     return esc(v).replace(/\n/g, '<br>'); }
+  // Dec 3 2026: life insurance from Insurance Plan Finder (customers flagged "แสดงใน LegacyMan"), read-only
+  function ipfList() { return (((window.LMSRC && LMSRC.data) || {}).ipf || {}).list || []; }
+  function vIpf() { const l = ipfList(), m = l.filter(x => x.kind === 'หลัก'), r = l.filter(x => x.kind !== 'หลัก'), e = (window.LMSRC && LMSRC.err && LMSRC.err.ipf) || '';
+    const tb = (rows, sa) => `<table><thead><tr><th>เจ้าของ</th><th>แผน</th><th>เลขกรมธรรม์</th><th class="r">${sa}</th><th class="r">เบี้ย/ปี</th><th>วันที่ซื้อ</th><th>สถานะ</th></tr></thead><tbody>${rows.map(x =>
+      `<tr><td>${esc(x.who)}</td><td>${esc(x.name)}</td><td>${esc(x.no)}</td><td class="r">${fmt(x.sa)}</td><td class="r">${fmt(x.prem)}</td><td>${dmy(x.date)}</td><td>${esc(x.status)}</td></tr>`).join('')}</tbody></table>`;
+    if (e) return `<div class="card">⚠️ ดึงข้อมูลจาก Insurance Plan Finder ไม่ได้: ${esc(e)}</div>`;
+    if (!l.length) return '<div class="card empty">ยังไม่มีข้อมูลจาก Insurance Plan Finder — ใน IPF เปิดหน้าลูกค้าแล้วติ๊ก 📜 แสดงใน LegacyMan</div>';
+    return `<p class="sub">จาก Insurance Plan Finder <span class="tag">อ่านอย่างเดียว</span> · แก้ข้อมูลได้ใน IPF</p>
+    <h3>📄 สัญญาหลัก (ประกันชีวิต)</h3>
+    <div class="card" style="border-color:var(--success)">✅ <b>เสียชีวิตไม่ว่ากรณีใด</b> ผู้รับผลประโยชน์ได้รับตามทุนประกัน (ยกเว้นข้อยกเว้นในกรมธรรม์ เช่น ฆ่าตัวตายภายใน 1 ปีแรก) · ยอดนี้นับรวมใน "ทรัพย์สินรวม" · รวม ${m.length} ฉบับ ทุน ฿${fmt(m.reduce((s, x) => s + x.sa, 0))}</div>
+    <div class="card" style="padding:0;overflow-x:auto">${m.length ? tb(m, 'ทุนประกัน') : '<div class="empty">ไม่มี</div>'}</div>
+    ${r.length ? `<h3>➕ สัญญาเพิ่มเติม (สุขภาพ / โรคร้ายแรง)</h3>
+    <div class="card" style="border-color:var(--warning)">⚠️ <b>ไม่ใช่เงินที่ได้แน่นอนเมื่อเสียชีวิต</b> จ่ายเฉพาะเมื่อเข้าเงื่อนไข เช่น ตรวจพบ / เสียชีวิตจากโรคร้ายแรงหรือมะเร็งตามที่ระบุในกรมธรรม์ หรือเป็นค่ารักษาพยาบาล · <b>ไม่นับ</b>ใน "ทรัพย์สินรวม" · ถ้ามีการเจ็บป่วยก่อนเสียชีวิต ให้แจ้งบริษัทประกันพร้อมเอกสารแพทย์เพื่อตรวจสอบสิทธิ์</div>
+    <div class="card" style="padding:0;overflow-x:auto">${tb(r, 'ทุน / หน่วย')}</div>` : ''}`; }
+
   function vCat(c) {
     const list = D.items[c.id], cols = c.f.filter(k => !['note', 'doc', 'where', 'text', 'docs'].includes(k)).slice(0, 6);
     const extra = c.f.filter(k => ['doc', 'where', 'note', 'text', 'docs'].includes(k));
     const tot = c.kind ? `<p class="sub">รวม ${list.length} รายการ · ยอด ฿${fmt(catTotal(c))}</p>` : `<p class="sub">${list.length} รายการ</p>`;
-    return `<div class="hd"><div><h1>${c.ic} ${c.n}</h1>${tot}</div><button class="btn" id="itAdd">+ เพิ่มรายการ</button></div>
-    <div class="card" style="padding:0;overflow-x:auto">${list.length ? `<table><thead><tr>${cols.map(k => `<th${F[k].t === 'number' ? ' class="r"' : ''}>${F[k].l}</th>`).join('')}${extra.length ? '<th>รายละเอียด</th>' : ''}<th></th></tr></thead><tbody>` +
+    return `<div class="hd"><div><h1>${c.ic} ${c.n}</h1>${tot}</div><button class="btn" id="itAdd">+ เพิ่มรายการ</button></div>${c.id === 'insurance' ? vIpf() : ''}
+    ${c.id === 'insurance' ? '<h3>กรอกเอง</h3>' : ''}<div class="card" style="padding:0;overflow-x:auto">${list.length ? `<table><thead><tr>${cols.map(k => `<th${F[k].t === 'number' ? ' class="r"' : ''}>${F[k].l}</th>`).join('')}${extra.length ? '<th>รายละเอียด</th>' : ''}<th></th></tr></thead><tbody>` +
       list.map(x => `<tr>${cols.map(k => `<td${F[k].t === 'number' ? ' class="r"' : ''}>${cell(c, x, k)}</td>`).join('')}` +
         (extra.length ? `<td>${extra.map(k => { const v = cell(c, x, k); return v ? `<div><span style="color:var(--muted)">${F[k].l}:</span> ${v}</div>` : ''; }).join('')}</td>` : '') +
         `<td style="white-space:nowrap"><button class="btn secondary sm" data-ie="${x.id}">✏️</button> <button class="btn secondary sm" data-id="${x.id}">🗑️</button></td></tr>`).join('') +

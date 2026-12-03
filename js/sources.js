@@ -62,10 +62,25 @@
     return { list };
   }
 
+  // ---- Dec 3 2026: Insurance Plan Finder — policies of customers flagged legacy='Y' in IPF ----
+  async function ipf() {
+    const c = cfg.ipf; if (!c || !c.endpoint) throw new Error('ไม่ได้ตั้งค่า');
+    const j = await getJSON(c.endpoint, { method: 'POST', body: JSON.stringify({ token: c.token, action: 'get' }) });
+    const ST = { offer: 'เสนอ', bought: 'ซื้อแล้ว', active: 'มีผลบังคับ', lapsed: 'ขาดอายุ', surr: 'เวนคืน' };
+    const list = [];
+    (j.rows || []).filter(r => r.legacy === 'Y' || r.legacy === true).forEach(r => {
+      let P = r.bought; if (typeof P === 'string') try { P = JSON.parse(P); } catch (e) { P = []; } P = !P ? [] : Array.isArray(P) ? P : [P];
+      P.filter(x => ['bought', 'active', undefined, ''].includes(x.status)).forEach(x => list.push({
+        who: r.name || '-', kind: (x.kind || (x.rider ? 'rider' : 'main')) === 'rider' ? 'เพิ่มเติม' : 'หลัก',
+        name: x.name || x.rider || x.plan_name || '-', no: x.no || '', sa: n(x.sa), prem: n(x.prem), date: x.date || x.pd || '',
+        status: ST[x.status] || 'ซื้อแล้ว', note: x.note || '' }));
+    });
+    return { list };
+  }
   S.load = async function (force) {
     if (!force && S.data && S.at && (Date.now() - new Date(S.at)) < 10 * 60 * 1000) return S;
     const d = Object.assign({}, S.data || {}); S.err = {};
-    await Promise.all([['cashman', cashman], ['wealthman', wealthman], ['loanman', loanman]].map(async ([k, fn]) => {
+    await Promise.all([['cashman', cashman], ['wealthman', wealthman], ['loanman', loanman], ['ipf', ipf]].map(async ([k, fn]) => {
       try { d[k] = await fn(); d[k].at = new Date().toISOString(); } catch (e) { S.err[k] = String(e.message || e); } }));
     S.data = d; S.at = new Date().toISOString();
     try { localStorage.setItem(CK, JSON.stringify({ data: d, at: S.at })); } catch (e) {}
