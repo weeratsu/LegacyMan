@@ -22,8 +22,16 @@
     const cd = (D.card_due && D.card_due.cards) || {}, cdAt = (D.card_due && D.card_due.at) || '';
     const cards = (D.cards || []).filter(x => !x.deleted).map(x => { const s = cd[x.name];
       return { name: x.name, inst: bn(x.bank), bal: s ? n(s.due) + n(s.inst) : n(x.current_balance), stmt: s ? n(s.due) : 0, instLeft: s ? n(s.inst) : 0, limit: n(x.credit_limit), as_of: s ? cdAt : '',
-        paid: s ? !!s.paid : null, deadline: s ? s.deadline || '' : '', src: s ? 'Card Bills' : 'Setup (อาจไม่อัปเดต)' }; });
-    return { acc, cards };
+        paid: s ? !!s.paid : null, items: s && Array.isArray(s.items) ? s.items : [], deadline: s ? s.deadline || '' : '', src: s ? 'Card Bills' : 'Setup (อาจไม่อัปเดต)' }; });
+    // Dec 3 2026: social security (SSO) figures from CashMan Retirement setup
+    const R = D.retirement || {}; const sso = { start: R.sso_start_date || '', months: n(R.sso_contribution_months), acc: n(R.sso_accumulated), avg: n(R.sso_avg_salary), at: R.sso_updated_at || '' };
+    // Dec 3 2026: vehicles from CashMan (no market value stored there)
+    const DT = { insurance: 'ประกันภัย', prb: 'พ.ร.บ.', tax: 'ภาษีรถ', inspect: 'ตรอ.', book: 'เล่มทะเบียน' };
+    const veh = (D.vehicles || []).filter(v => (v.status || 'active') === 'active').map(v => ({ name: v.name || '', plate: v.plate || '', year: v.year || '', owner: v.owner || '', odo: n(v.odo),
+      docs: (v.docs || []).map(x => (DT[x.type] || x.type) + (x.expiry ? ' หมด ' + x.expiry : '')).join(' · ') }));
+    const pvd = { bal: n(R.epf_balance), at: R.epf_updated_at || '', vest: R.epf_vesting_pct == null || R.epf_vesting_pct === '' ? null : n(R.epf_vesting_pct) };   // Dec 3 2026: PVD from CashMan Retirement
+    const cmMod = D.last_modified || '';   // Dec 3 2026: when CashMan data was last saved
+    return { acc, cards, sso, veh, pvd, cmMod };
   }
   // ---- WealthMan: holdings from Trades (units) x Securities (price) ----
   async function wealthman() {
@@ -40,7 +48,17 @@
       let val = price ? o.units * price * (o.ccy === 'USD' ? usd : 1) : 0, how = 'ราคาล่าสุด';
       if (!val || /gold/i.test(o.cls)) { val = Math.max(o.cost, 0); how = 'ต้นทุน'; }   // ทอง / ไม่มีราคา = ใช้ต้นทุน
       return Object.assign(o, { price, price_date: p ? p.price_date || '' : '', thb: val, how }); });
-    return { list, usd };
+    // Dec 3 2026: lots with a sellable date (RMF / SSF / Thai ESG …) for the age timeline
+    // Dec 3 2026: lots with a sellable date (RMF / SSF / Thai ESG). Sheet may lack sellable_date -> estimate from fund name:
+    //   SSF = buy + 10y · RMF = later of (buy + 5y, age 55) · Thai ESG = buy + 5y   (estimate; WealthMan Settings rules are authoritative)
+    const BY = 1981, addY = (iso, y) => (+iso.slice(0, 4) + y) + iso.slice(4, 10);
+    const kind = t => { const s = ((t.fund_type || '') + ' ' + t.security).toUpperCase(); return /SSF/.test(s) ? 'SSF' : /RMF/.test(s) ? 'RMF' : /ESG/.test(s) ? 'Thai ESG' : ''; };
+    const lots = (D.Trades || []).filter(t => t.deleted !== 'Y' && t.security && !OUT.test(t.type || '') && (t.sellable_date || kind(t)) && t.iso_date).map(t => {
+      const k = kind(t), buy = String(t.iso_date).slice(0, 10); let dt = t.sellable_date ? String(t.sellable_date).slice(0, 10) : '', est = !dt;
+      if (!dt) dt = k === 'SSF' ? addY(buy, 10) : k === 'RMF' ? [addY(buy, 5), (BY + 55) + buy.slice(4, 10)].sort().pop() : addY(buy, 5);
+      const p = px[t.security], pr = p ? n(p.price) : 0, u = n(t.units);
+      return { sec: t.security, ft: k || t.fund_type || 'กองทุน', date: dt, est, units: u, v: pr && u ? u * pr : n(t.total_thb) }; });
+    return { list, usd, lots };
   }
   // ---- LoanMan: money lent out (principal only, no interest) ----
   async function loanman() {
