@@ -122,6 +122,24 @@
   }
 
   // ---------- read-only source views (Phase 2) ----------
+  // Dec 3 2026: investment summary by asset class (value + % of total), click a row = filter the table below
+  const CLS_TH = { offshore: 'หุ้น / ETF ต่างประเทศ', mutual_fund: 'กองทุนรวม', gold: 'ทองคำ', thai_stock: 'หุ้นไทย', crypto: 'คริปโต', bond: 'ตราสารหนี้', other: 'อื่น ๆ' };
+  const CLS_C = ['#9333ea', '#3b82f6', '#f59e0b', '#22c55e', '#ef4444', '#14b8a6', '#9ca3af'];
+  function invSummary(list) {
+    const g = {}; (list || []).forEach(x => { const k = String(x.cls || 'other').toLowerCase().replace(/\s+/g, '_'); const o = g[k] || (g[k] = { k, raw: x.cls || '', v: 0, n: 0 }); o.v += x.thb; o.n++; });
+    const rows = Object.values(g).sort((a, b) => b.v - a.v), tot = rows.reduce((s, r) => s + r.v, 0) || 1;
+    const bar = rows.map((r, i) => `<i title="${esc(CLS_TH[r.k] || r.k)} ${(r.v / tot * 100).toFixed(1)}%" style="display:inline-block;height:100%;width:${r.v / tot * 100}%;background:${CLS_C[i % CLS_C.length]}"></i>`).join('');
+    return `<div class="card"><div class="hd"><h3>📊 สรุปตามประเภทสินทรัพย์</h3><span class="sub" style="margin:0">รวม ฿${fmt(tot)}</span></div>
+      <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin-bottom:12px;background:var(--surface-hover)">${bar}</div>
+      <table><thead><tr><th>ประเภท</th><th class="r">จำนวนหลักทรัพย์</th><th class="r">มูลค่า (บาท)</th><th class="r">สัดส่วน</th></tr></thead><tbody>${rows.map((r, i) =>
+        `<tr data-cls="${esc(r.raw)}" style="cursor:pointer">
+<td><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${CLS_C[i % CLS_C.length]};margin-right:6px"></span>${esc(CLS_TH[r.k] || r.k)}</td><td class="r">${r.n}</td><td class="r">${fmt(r.v)}</td><td class="r">${(r.v / tot * 100).toFixed(1)}%</td></tr>`).join('')}</tbody></table>
+      <p class="sub" style="margin:8px 0 0">คลิกประเภทเพื่อกรองตารางด้านล่าง</p></div>`;
+  }
+  document.addEventListener('click', e => { const tr = e.target.closest('tr[data-cls]'); if (!tr) return;
+    const boxes = document.querySelectorAll('#view input[type=search]'), box = boxes[boxes.length - 1]; if (!box) return;
+    box.value = box.value === tr.dataset.cls ? '' : tr.dataset.cls; box.dispatchEvent(new Event('input')); box.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+
   // Nov 23 2026: coverage overview — which sections have data (✅) and which are still empty (⚪)
   function srcCount(k) { const d = (window.LMSRC && LMSRC.data) || {};
     if (k === 'cash') { const c = d.cashman || {}; return (c.acc || []).length + (c.cards || []).length; }
@@ -155,12 +173,12 @@
         dbt.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.inst)}</td><td></td><td></td><td class="r">${fmt(Math.abs(x.thb))}</td><td></td><td></td><td>บัญชี loan</td></tr>`)
           .concat(src.cards.map(x => `<tr><td>💳 ${esc(x.name)}</td><td>${esc(x.inst)}</td><td class="r">${x.paid == null ? '' : fmt(x.stmt)}</td><td class="r">${x.instLeft ? fmt(x.instLeft) : ''}</td><td class="r"><b>${fmt(Math.abs(x.bal))}</b></td><td>${x.paid == null ? '' : x.paid ? '✅ จ่ายแล้ว' : (x.stmt > 0 ? '⏳ ยังไม่จ่าย' : '—')}</td><td>${dmy(x.deadline)}</td><td>${esc(x.src || '')}</td></tr>`)));
     }
-    if (k === 'invest') return head + `<p class="sub">USD = ${fmt(src.usd)} บาท · ทองคำ / รายการที่ไม่มีราคาล่าสุด ใช้ต้นทุนแทน</p>` +
+    if (k === 'invest') return head + invSummary(src.list) + `<p class="sub">USD = ${fmt(src.usd)} บาท · ทองคำ / รายการที่ไม่มีราคาล่าสุด ใช้ต้นทุนแทน</p>` +
       tbl([['หลักทรัพย์'], ['ชนิด'], ['Asset Manager'], ['จำนวน', 1], ['ราคา', 1], ['ราคา ณ'], ['มูลค่า (บาท)', 1], ['คิดจาก']],
         src.list.slice().sort((a, b) => b.thb - a.thb).map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.cls)}</td><td>${esc(x.am)}</td><td class="r">${fmt(x.units)}</td><td class="r">${x.price ? fmt(x.price) + ' ' + esc(x.ccy) : ''}</td><td>${esc(x.price_date)}</td><td class="r">${fmt(x.thb)}</td><td>${x.how}</td></tr>`));
-    return head + '<p class="sub">ยอดคงค้างเฉพาะเงินต้น (ไม่รวมดอกเบี้ย) — ดูรายละเอียดดอกเบี้ยใน LoanMan</p>' +
-      tbl([['ผู้ยืม'], ['สัญญา'], ['เริ่ม'], ['เคลื่อนไหวล่าสุด'], ['ยอดต้นคงค้าง (บาท)', 1]],
-        src.list.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.label)}</td><td>${dmy(x.start)}</td><td>${dmy(x.as_of)}</td><td class="r">${fmt(x.bal)}</td></tr>`));
+    return head + '<div class="card" style="border-color:var(--info,#3b82f6)">ℹ️ <b>ยอดคงค้าง ณ วันนี้</b> = เงินต้นคงเหลือ + ดอกเบี้ยที่เกิดขึ้นแล้วจนถึงวันนี้ · <b>ไม่รวม</b>ดอกเบี้ยที่จะเกิดในอนาคต · คำนวณโดย LoanMan ตอน sync ล่าสุด</div>' +
+      tbl([['ผู้ยืม'], ['สัญญา'], ['เริ่ม'], ['เคลื่อนไหวล่าสุด'], ['เงินต้น', 1], ['ดอกถึงวันนี้', 1], ['คงค้าง ณ วันนี้ (บาท)', 1], ['คำนวณ ณ'], ['ที่มา']],
+        src.list.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.label)}</td><td>${dmy(x.start)}</td><td>${dmy(x.as_of)}</td><td class="r">${fmt(x.P)}</td><td class="r">${x.I ? fmt(x.I) : ''}</td><td class="r"><b>${fmt(x.bal)}</b></td><td>${dmy(x.bal_at)}</td><td>${esc(x.how)}</td></tr>`));
   }
 
   function vSteps() {

@@ -49,7 +49,16 @@
     const ppl = {}; (D.people || []).forEach(p => { ppl[p.id] = p.name; });
     const list = (D.debtors || []).filter(d => d.status !== 'closed').map(d => { let bal = n(d.openP), last = d.start || '';
       (D.txns || []).filter(t => t.did === d.id).forEach(t => { bal += t.type === 'borrow' ? n(t.amt) : -n(t.amt); if ((t.date || '') > last) last = t.date; });
-      return { name: ppl[d.pid] || d.name || '-', label: d.name || '', bal: Math.max(bal, 0), as_of: last, start: d.start || '' }; }).filter(x => x.bal > 0.005);
+      // Dec 3 2026: use LoanMan's own balance-as-of-today (principal + interest accrued to date, no future interest) when stamped; else principal only
+      const has = d.bal_now != null && d.bal_now !== '';
+      return { name: ppl[d.pid] || d.name || '-', label: d.name || '', bal: has ? n(d.bal_now) : Math.max(bal, 0), P: has ? n(d.bal_P) : Math.max(bal, 0), I: has ? n(d.bal_I) : 0,
+        bal_at: has ? d.bal_at || '' : '', how: has ? 'LoanMan (รวมดอกถึงวันนี้)' : 'ต้นอย่างเดียว (LoanMan ยังไม่ sync)', as_of: last, start: d.start || '' }; });
+    // Dec 3 2026: one row per debtor = sum of ALL open contracts (incl. 0 / negative); latest movement = newest txn across them
+    const per = {}; list.forEach(x => { const o = per[x.name] || (per[x.name] = { name: x.name, labels: [], bal: 0, P: 0, I: 0, as_of: '', start: '', bal_at: '', how: x.how, n: 0 });
+      o.labels.push(x.label); o.bal += x.bal; o.P += x.P; o.I += x.I; o.n++; if (x.as_of > o.as_of) o.as_of = x.as_of; if (!o.start || (x.start && x.start < o.start)) o.start = x.start;
+      if (x.bal_at > o.bal_at) o.bal_at = x.bal_at; if (/ต้น/.test(x.how)) o.how = x.how; });
+    const grouped = Object.values(per).map(o => Object.assign(o, { label: o.n + ' สัญญา: ' + o.labels.join(', ') })).filter(o => Math.abs(o.bal) > 0.005);
+    return { list: grouped };
     return { list };
   }
 
