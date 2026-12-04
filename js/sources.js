@@ -58,7 +58,16 @@
       if (!dt) dt = k === 'SSF' ? addY(buy, 10) : k === 'RMF' ? [addY(buy, 5), (BY + 55) + buy.slice(4, 10)].sort().pop() : addY(buy, 5);
       const p = px[t.security], pr = p ? n(p.price) : 0, u = n(t.units);
       return { sec: t.security, ft: k || t.fund_type || 'กองทุน', date: dt, est, units: u, v: pr && u ? u * pr : n(t.total_thb) }; });
-    return { list, usd, lots };
+    // Dec 4 2026: WealthMan Net Worth snapshot (Settings key wm_networth) = single source of truth for totals
+    let NW = null; try { const r = (D.Settings || []).find(r => String(r.key) === 'wm_networth'); if (r) NW = JSON.parse(String(r.json)); } catch (e) {}
+    // Dec 4 2026: prefer WealthMan's own holdings snapshot (Settings key wm_holdings) so numbers match WealthMan exactly
+    try { const parts = (D.Settings || []).filter(r => /^wm_holdings(#\d+)?$/.test(String(r.key))).sort((a, b) => (+String(a.key).split('#')[1] || 0) - (+String(b.key).split('#')[1] || 0));
+      const H = parts.length ? JSON.parse(parts.map(r => String(r.json)).join('')) : null;
+      if (Array.isArray(H) && H.length) { const f = nm => list.find(x => x.name === nm) || {};
+        const L2 = H.map(h => ({ name: h.s, cls: h.cls || 'Other', am: f(h.s).am || '', ccy: h.ccy, units: n(h.units), price: f(h.s).price || 0, price_date: f(h.s).price_date || '',
+          thb: h.mv != null ? n(h.mv) : n(h.inv), cost: n(h.inv), how: h.mv != null ? 'ราคาตลาด (WealthMan)' : 'ต้นทุน (WealthMan)' }));
+        return { list: L2, usd, lots, src: 'wealthman', nw: NW }; } } catch (e) {}
+    return { list, usd, lots, nw: NW };
   }
   // ---- LoanMan: money lent out (principal only, no interest) ----
   async function loanman() {
@@ -91,7 +100,7 @@
       P.filter(x => ['bought', 'active', undefined, ''].includes(x.status)).forEach(x => list.push({
         who: r.name || '-', kind: (x.kind || (x.rider ? 'rider' : 'main')) === 'rider' ? 'เพิ่มเติม' : 'หลัก',
         name: x.name || x.rider || x.plan_name || '-', no: x.no || '', sa: n(x.sa), prem: n(x.prem), date: x.date || x.pd || '',
-        status: ST[x.status] || 'ซื้อแล้ว', note: x.note || '' }));
+        status: ST[x.status] || 'ซื้อแล้ว', note: x.note || '', main: (x.kind || (x.rider ? 'rider' : 'main')) === 'main', payouts: x.payouts || [], pay: x.pay || [], py: +x.py || 0, end: x.end || '', sv: x.sv || null, div: x.div || null, div_acc: +x.div_acc || 0 }));
     });
     return { list };
   }

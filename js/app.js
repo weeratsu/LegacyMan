@@ -203,7 +203,7 @@
         dbt.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.inst)}</td><td></td><td></td><td class="r">${fmt(Math.abs(x.thb))}</td><td></td><td></td><td>บัญชี loan</td></tr>`)
           .concat(src.cards.map(x => `<tr><td>💳 ${esc(x.name)}</td><td>${esc(x.inst)}</td><td class="r">${x.paid == null ? '' : fmt(x.stmt)}</td><td class="r">${x.instLeft ? fmt(x.instLeft) : ''}</td><td class="r"><b>${fmt(Math.abs(x.bal))}</b></td><td>${x.paid == null ? '' : x.paid ? '✅ จ่ายแล้ว' : (x.stmt > 0 ? '⏳ ยังไม่จ่าย' : '—')}</td><td>${dmy(x.deadline)}</td><td>${esc(x.src || '')}</td></tr>`)));
     }
-    if (k === 'invest') return head + invSummary(src.list) + `<p class="sub">USD = ${fmt(src.usd)} บาท · ทองคำ / รายการที่ไม่มีราคาล่าสุด ใช้ต้นทุนแทน</p>` +
+    if (k === 'invest') return head + invSummary(src.list) + `<p class="sub">USD = ${fmt(src.usd)} บาท · ${src.src === 'wealthman' ? 'ตัวเลขตรงกับ WealthMan Dashboard' : 'ทองคำ / รายการที่ไม่มีราคาล่าสุด ใช้ต้นทุนแทน'}</p>` +
       tbl([['หลักทรัพย์'], ['ชนิด'], ['Asset Manager'], ['จำนวน', 1], ['ราคา', 1], ['ราคา ณ'], ['มูลค่า (บาท)', 1], ['คิดจาก']],
         src.list.slice().sort((a, b) => b.thb - a.thb).map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.cls)}</td><td>${esc(x.am)}</td><td class="r">${fmt(x.units)}</td><td class="r">${x.price ? fmt(x.price) + ' ' + esc(x.ccy) : ''}</td><td>${esc(x.price_date)}</td><td class="r">${fmt(x.thb)}</td><td>${x.how}</td></tr>`));
     return head + '<div class="card" style="border-color:var(--info,#3b82f6)">ℹ️ <b>ยอดคงค้าง ณ วันนี้</b> = เงินต้นคงเหลือ + ดอกเบี้ยที่เกิดขึ้นแล้วจนถึงวันนี้ · <b>ไม่รวม</b>ดอกเบี้ยที่จะเกิดในอนาคต · คำนวณโดย LoanMan ตอน sync ล่าสุด</div>' +
@@ -345,25 +345,35 @@
       { ic: '🏥', n: 'ประกันสังคม — เงินสะสมชราภาพ', v: (c.sso || {}).acc || 0, go: 'sso', liq: 'รับเมื่ออายุ 55 ปี' },
       { ic: '🏠', n: 'บ้าน / ที่ดิน / รถ', v: sum(D.items.property, x => num(x.value)), go: 'property', liq: 'ไม่ใช่เงินสด' } ].filter(x => x.v > 0.005);
     const B = sum(c.cards, x => Math.abs(x.bal)) + sum(c.acc, x => x.debt ? Math.abs(x.thb) : 0) + sum(D.items.debt, x => num(x.amount)) + sum(D.items.property, x => num(x.loan));
-    const ta = A.reduce((s, x) => s + x.v, 0), liq = A.filter(x => x.go === 'cash' || x.go === 'invest').reduce((s, x) => s + x.v, 0), y = new Date().getFullYear(), age = y - 1981;
-    const L = LIVING.map(p => { const paid = Math.min(Math.max(y - p.start, 0), p.payYears); return Object.assign({ paid, left: p.payYears - paid, yr: +p.end.slice(0, 4) }, p); }).sort((a, b) => a.yr - b.yr);
+    const NW = (d.wealthman || {}).nw; let B0 = B; if (NW && NW.assets) { B0 = NW.debts || 0; }
+    const ta0 = A.reduce((s, x) => s + x.v, 0), ta = (NW && NW.assets) ? NW.assets + sum(D.items.property, x => num(x.value)) : ta0;
+    const B1 = (NW && NW.assets) ? B0 + sum(D.items.debt, x => num(x.amount)) + sum(D.items.property, x => num(x.loan)) : B; const _nwNote = NW && NW.assets ? `ยอดรวมจาก WealthMan Net Worth (${dmy(NW.at)}) + บ้าน/รถ/หนี้ที่จดใน LegacyMan` : 'คำนวณเองใน LegacyMan (ยังไม่มี wm_networth)';
+    const _ta_unused = 0, liq = A.filter(x => x.go === 'cash' || x.go === 'invest').reduce((s, x) => s + x.v, 0), y = new Date().getFullYear(), age = y - 1981;
+    const IP = ((d.ipf || {}).list || []).filter(x => x.main && x.payouts && x.payouts.length).map(x => { const po = x.payouts.slice().sort((a, b) => a.d < b.d ? -1 : 1), last = po[po.length - 1], st = new Date(x.date || last.d), t0 = new Date(), ann = k => new Date(st.getFullYear() + k, st.getMonth(), st.getDate());
+      let yr = 0; for (let k = 0; k < 120; k++) { if (ann(k) <= t0) yr = k + 1; else break; } const PY = x.py || 20, paid = x.pay.length || Math.min(yr, PY), svNow = Array.isArray(x.sv) ? (+x.sv[yr - 1] || 0) : 0;
+      const dA = Object.values(x.div || {}).filter(v => v[1] === 'a').reduce((s, v) => s + v[0], 0);
+      return { name: x.name, no: x.no, prem: x.prem, payYears: PY, paid, left: Math.max(PY - paid, 0), end: last.d, yr: +last.d.slice(0, 4), age: +last.d.slice(0, 4) - 1981, amt: po.reduce((s, p) => s + (+p.amt || 0), 0),
+        note: [po.map(p => p.note).filter(Boolean).join(' · '), svNow ? 'เวนคืนตอนนี้ ~' + fmt(svNow) : '', (x.div_acc || dA) ? 'ปันผลสะสม ' + fmt(x.div_acc || dA) + ' (ไม่รับประกัน)' : '', x.pay.length ? 'จ่ายตามบันทึก IPF' : ''].filter(Boolean).join(' · ') }; }).sort((a, b) => a.yr - b.yr);
+    const L = IP.length ? IP : LIVING.map(p => { const md = p.end.slice(4, 10), t0 = today(); let paid = 0; for (let k = 0; k < p.payYears; k++) if (((p.start + k) + md) <= t0) paid++; return Object.assign({ paid, left: p.payYears - paid, yr: +p.end.slice(0, 4) }, p); }).sort((a, b) => a.yr - b.yr);
     return `<div class="hd"><div><h1>🙋 ของผมเอง (ยังมีชีวิตอยู่)</h1><p class="sub">ทรัพย์สินที่มี ณ ${dmy(today())} · อายุตอนนี้ ~${age} ปี · คลิกรายการเพื่อดูรายละเอียด</p></div><button class="btn" data-go="minetl">🕰️ Timeline ตามอายุ ›</button></div>
     <div class="kpis"><div class="kpi pos"><div class="l">ทรัพย์สินรวม</div><div class="v">฿${fmt(ta)}</div></div>
       <div class="kpi"><div class="l">สภาพคล่อง (เงินฝาก + ลงทุน)</div><div class="v">฿${fmt(liq)}</div></div>
-      <div class="kpi neg"><div class="l">หนี้</div><div class="v">฿${fmt(B)}</div></div>
-      <div class="kpi"><div class="l">สุทธิ</div><div class="v">฿${fmt(ta - B)}</div></div></div>
+      <div class="kpi neg"><div class="l">หนี้</div><div class="v">฿${fmt(B1)}</div></div>
+      <div class="kpi"><div class="l">สุทธิ</div><div class="v">฿${fmt(ta - B1)}</div></div></div><div class="sub" style="margin:4px 0 8px">${_nwNote}</div>
     <div class="card"><h3>💰 ทรัพย์สินที่มีตอนนี้</h3><table><thead><tr><th>รายการ</th><th>ใช้ได้เมื่อไหร่</th><th class="r">บาท</th><th class="r">สัดส่วน</th></tr></thead><tbody>${A.map(x =>
       `<tr data-go="${x.go}" style="cursor:pointer"><td>${x.ic} ${x.n}</td><td class="sub" style="margin:0">${x.liq}</td><td class="r"><b>${fmt(x.v)}</b></td><td class="r">${ta ? (x.v / ta * 100).toFixed(1) : 0}%</td></tr>`).join('')}
       <tr><td colspan="2" style="text-align:right"><b>รวม</b></td><td class="r"><b>${fmt(ta)}</b></td><td></td></tr></tbody></table></div>
     <div class="card"><h3>🛡️ ประกันชีวิต — เงินที่ผมจะได้คืน (ถ้ายังมีชีวิตอยู่)</h3><table><thead><tr><th>กรมธรรม์</th><th class="r">เบี้ย/ปี</th><th>จ่ายเบี้ยแล้ว</th><th>ได้คืนเมื่อ</th><th class="r">อายุ</th><th class="r">ได้คืน (บาท)</th></tr></thead><tbody>${L.map(p =>
       `<tr data-go="insurance" style="cursor:pointer"><td><b>${esc(p.name)}</b><div class="sub" style="margin:0">${esc(p.no)} · ${esc(p.note)}</div></td><td class="r">${fmt(p.prem)}</td><td>${p.paid}/${p.payYears} ปี${p.left ? ` · เหลือ ${p.left} ปี (฿${fmt(p.left * p.prem)})` : ' ✅ ครบ'}</td><td>${dmy(p.end)}</td><td class="r"><b>${p.age}</b></td><td class="r"><b>${fmt(p.amt)}</b></td></tr>`).join('')}
       <tr><td colspan="5" style="text-align:right"><b>รวมที่ได้คืน (รับประกัน)</b></td><td class="r"><b>${fmt(L.reduce((s, p) => s + p.amt, 0))}</b></td></tr></tbody></table>
-      <p class="sub" style="margin:6px 0 0">ตัวเลขจากเอกสารกรมธรรม์ใน IPF (policies/wr_allianz.html, wr_aia.html) · สัญญาเพิ่มเติม (สุขภาพ / มะเร็ง / CI) ไม่มีเงินคืน</p></div>`; }
+      <p class="sub" style="margin:6px 0 0">${IP.length ? 'ดึงจาก IPF (เงินคืน · บันทึกการจ่าย · ปันผล · เวนคืน)' : 'ตัวเลขสำรองในโค้ด (IPF ยังไม่มีเงินคืน)'} · สัญญาเพิ่มเติม (สุขภาพ / มะเร็ง / CI) ไม่มีเงินคืน</p></div>`; }
 
   // Dec 3 2026: age timeline — when each pot of money becomes available (birth year 1981)
   function vMineTL() { const d = (window.LMSRC && LMSRC.data) || {}, BY = 1981, ageOf = iso => +String(iso).slice(0, 4) - BY, now = new Date().getFullYear() - BY, E = [];
     ((d.wealthman || {}).lots || []).forEach(l => { if (l.v > 0.005) E.push({ age: Math.max(ageOf(l.date), now), date: l.date, ic: /SSF/i.test(l.ft) ? '🟦' : /RMF/i.test(l.ft) ? '🟪' : '🟩', g: (l.ft || 'กองทุน') + ' ขายได้', n: l.sec + (l.est ? ' (ประมาณ)' : ''), v: l.v, sure: 0 }); });
-    LIVING.forEach(p => E.push({ age: p.age, date: p.end, ic: '🛡️', g: 'ประกันชีวิตครบสัญญา', n: p.name, v: p.amt, sure: 1 }));
+    const _ip = []; ((d.ipf || {}).list || []).filter(x => x.main && (x.payouts || []).length).forEach(x => { (x.payouts || []).forEach(p => _ip.push({ age: ageOf(p.d), date: p.d, ic: '🛡️', g: 'ประกันชีวิต เงินคืน/ครบสัญญา', n: x.name + (p.note ? ' · ' + p.note : ''), v: +p.amt || 0, sure: 1 }));
+      const last = x.payouts.map(p => p.d).sort().pop(), dv = (x.div_acc || 0) + Object.values(x.div || {}).filter(v => v[1] !== 'a').reduce((s, v) => s + v[0], 0); if (dv) _ip.push({ age: ageOf(last), date: last, ic: '🎁', g: 'ปันผลประกัน (ไม่รับประกัน)', n: x.name, v: dv, sure: 0 }); });
+    (_ip.length ? _ip : LIVING.map(p => ({ age: p.age, date: p.end, ic: '🛡️', g: 'ประกันชีวิตครบสัญญา', n: p.name, v: p.amt, sure: 1 }))).forEach(e => E.push(e));
     // SSO old-age: >=180 months -> monthly pension 20% of avg wage (cap 17,500) + 1.5% per extra 12 months; <180 -> lump sum
     const S = (d.cashman || {}).sso || {}; let ssoTxt = '';
     if (S.months || S.acc) { const m55 = (S.months || 0) + Math.max(55 - now, 0) * 12, w = Math.min(S.avg || 17500, 17500);
