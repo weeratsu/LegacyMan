@@ -346,8 +346,8 @@
       { ic: '🏠', n: 'บ้าน / ที่ดิน / รถ', v: sum(D.items.property, x => num(x.value)), go: 'property', liq: 'ไม่ใช่เงินสด' } ].filter(x => x.v > 0.005);
     const B = sum(c.cards, x => Math.abs(x.bal)) + sum(c.acc, x => x.debt ? Math.abs(x.thb) : 0) + sum(D.items.debt, x => num(x.amount)) + sum(D.items.property, x => num(x.loan));
     const NW = (d.wealthman || {}).nw; let B0 = B; if (NW && NW.assets) { B0 = NW.debts || 0; }
-    const ta0 = A.reduce((s, x) => s + x.v, 0), ta = (NW && NW.assets) ? NW.assets + sum(D.items.property, x => num(x.value)) : ta0;
-    const B1 = (NW && NW.assets) ? B0 + sum(D.items.debt, x => num(x.amount)) + sum(D.items.property, x => num(x.loan)) : B; const _nwNote = NW && NW.assets ? `ยอดรวมจาก WealthMan Net Worth (${dmy(NW.at)}) + บ้าน/รถ/หนี้ที่จดใน LegacyMan` : 'คำนวณเองใน LegacyMan (ยังไม่มี wm_networth)';
+    const ta0 = A.reduce((s, x) => s + x.v, 0), _nwMan = NW && (NW.items || []).some(x => x.src === 'กรอกเอง'), ta = (NW && NW.assets) ? NW.assets + (_nwMan ? 0 : sum(D.items.property, x => num(x.value))) : ta0;
+    const B1 = (NW && NW.assets) ? B0 + sum(D.items.debt, x => num(x.amount)) + (_nwMan ? 0 : sum(D.items.property, x => num(x.loan))) : B; const _nwNote = NW && NW.assets ? `ยอดรวมจาก WealthMan Net Worth (${dmy(NW.at)}) + บ้าน/รถ/หนี้ที่จดใน LegacyMan` : 'คำนวณเองใน LegacyMan (ยังไม่มี wm_networth)';
     const _ta_unused = 0, liq = A.filter(x => x.go === 'cash' || x.go === 'invest').reduce((s, x) => s + x.v, 0), y = new Date().getFullYear(), age = y - 1981;
     const IP = ((d.ipf || {}).list || []).filter(x => x.main && x.payouts && x.payouts.length).map(x => { const po = x.payouts.slice().sort((a, b) => a.d < b.d ? -1 : 1), last = po[po.length - 1], st = new Date(x.date || last.d), t0 = new Date(), ann = k => new Date(st.getFullYear() + k, st.getMonth(), st.getDate());
       let yr = 0; for (let k = 0; k < 120; k++) { if (ann(k) <= t0) yr = k + 1; else break; } const PY = x.py || 20, paid = x.pay.length || Math.min(yr, PY), svNow = Array.isArray(x.sv) ? (+x.sv[yr - 1] || 0) : 0;
